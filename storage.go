@@ -165,6 +165,16 @@ func dispatch(operation string, data json.RawMessage) (any, *refusal) {
 			Policies policies    `json:"policies"`
 		}](&r, data)
 		result = r.mapType(input.Type, input.Policies, 0)
+	case "storage.assignment-cast":
+		input := readInput[struct {
+			From *string `json:"from"`
+			To   *string `json:"to"`
+		}](&r, data)
+		if input.From == nil || input.To == nil {
+			r.refuse("mapping", "input-invalid")
+		} else {
+			result = assignmentCast(*input.From, *input.To)
+		}
 	case "storage.ddl":
 		input := readInput[struct {
 			Profile    profile    `json:"profile"`

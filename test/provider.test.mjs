@@ -78,6 +78,9 @@ test('Go executable matches the packaged provider over the runtime protocol', {s
     ['describe', {}],
     ['check', {rules: []}],
     ['storage.matrix', {}],
+    ['storage.assignment-cast', {from:'numeric(10,2)',to:'numeric(12,4)'}],
+    ['storage.assignment-cast', {from:'bigint',to:'integer'}],
+    ['storage.assignment-cast', {from:'integer'}],
     ['storage.ddl', {profile, projection}],
     ['storage.ddl', {profile: {...profile, engineVersion: '14.0.0'}, projection}],
     ['storage.table', {profile, table: projection.tables[0]}],
@@ -119,4 +122,10 @@ test('Go executable matches the packaged provider over the runtime protocol', {s
     assert.equal(native.status, 0, operation + ': ' + native.stderr);
     assert.deepEqual(JSON.parse(native.stdout), JSON.parse(legacy.stdout), operation);
   }
+});
+test('assignment casts preserve the closed migration rewrite policy', () => {
+  for (const {source, target, allowed} of read('assignment-casts.json')) {
+    assert.equal(dispatch('storage.assignment-cast', {from:source,to:target}), allowed, `${source} -> ${target}`);
+  }
+  assert.throws(() => dispatch('storage.assignment-cast', {from:'text'}), /input-invalid/);
 });

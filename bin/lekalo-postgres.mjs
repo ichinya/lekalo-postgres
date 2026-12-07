@@ -546,9 +546,44 @@ export function renderDdl(profile, projection) {
   }
   return {engineVersion:profile.engineVersion,statements:statements.map((statement,i)=>({id:i+1,statement}))};
 }
+// PostgreSQL rewrite policy for ALTER COLUMN TYPE without a USING clause.
+function assignmentCast(from, to) {
+  if (typeof from !== 'string' || typeof to !== 'string') refuse('input-invalid');
+  if (from === to) return true;
+  const numeric = ['smallint', 'integer', 'bigint', 'real', 'double precision'];
+  const rank = numeric.indexOf(from);
+  if (rank !== -1) return numeric.indexOf(to) >= rank || to.startsWith('numeric(');
+
+  const integer = value => {
+    const match = /^([+-]?)0*([0-9]{1,19})$/.exec(value);
+    if (!match) return null;
+    const number = BigInt(match[1] + match[2]);
+    return number >= -(2n ** 63n) && number < 2n ** 63n ? number : null;
+  };
+  if (from.startsWith('numeric(') && to.startsWith('numeric(')) {
+    const size = value => {
+      if (!value.endsWith(')')) return [];
+      const parts = value.slice(8, -1).split(',');
+      return parts.length === 2 ? parts.map(part => integer(part.trim())) : [];
+    };
+    const source = size(from), target = size(to);
+    return source.length === 2 && target.length === 2 &&
+      source.every((n, i) => n !== null && target[i] !== null && target[i] >= n);
+  }
+  const source = from.startsWith('varchar('), target = to.startsWith('varchar(');
+  if (source && target) {
+    const length = value => value.endsWith(')') ? integer(value.slice(8, -1)) : null;
+    const a = length(from), b = length(to);
+    return a !== null && b !== null && b >= a;
+  }
+  return (source && to === 'text') || (from === 'text' && target) ||
+    (from === 'json' && to === 'jsonb') || (from === 'jsonb' && to === 'json');
+}
+
 export function dispatch(operation, input) {
   switch (operation) {
     case 'storage.matrix': return matrix;
+    case 'storage.assignment-cast': return assignmentCast(input?.from, input?.to);
     case 'storage.type': return mapType(input.type,input.policies);
     case 'storage.ddl': return renderDdl(input.profile,input.projection);
     case 'storage.table': return createTable(input.profile,input.table);
@@ -569,7 +604,7 @@ for await (const chunk of process.stdin) {
 const request = JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(Buffer.concat(chunks)));
 if (request.protocol !== 'lekalo/runtime/v1' || !/^sha256:[a-f0-9]{64}$/.test(request.request_id ?? '') || typeof request.operation !== 'string') throw new Error('request-envelope');
 let result;
-if (request.operation === 'describe') result = {id:'lekalo-postgres',version:'0.1.0',rules_api:['lekalo/contract-rules/v1'],capabilities:['storage.postgres'],operations:['check','storage.matrix','storage.type','storage.ddl','storage.table','storage.join','storage.default','storage.sequence','storage.index-name']};
+if (request.operation === 'describe') result = {id:'lekalo-postgres',version:'0.1.0',rules_api:['lekalo/contract-rules/v1'],capabilities:['storage.postgres'],operations:['check','storage.matrix','storage.type','storage.assignment-cast','storage.ddl','storage.table','storage.join','storage.default','storage.sequence','storage.index-name']};
 else if (request.operation === 'check') {
   // SQL generation is explicit. This provider never claims source-code checks.
   if (request.input?.rules?.length) throw new Error('contract-checks-unsupported');
