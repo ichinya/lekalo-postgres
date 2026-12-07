@@ -1,0 +1,22 @@
+[
+  {"source": "bigint", "target": "bigint", "allowed": true},
+  {"source": "smallint", "target": "bigint", "allowed": true},
+  {"source": "integer", "target": "numeric(12,4)", "allowed": true},
+  {"source": "bigint", "target": "smallint", "allowed": false},
+  {"source": "numeric(10,2)", "target": "numeric(12,4)", "allowed": true},
+  {"source": "numeric(10,2)", "target": "numeric(8,2)", "allowed": false},
+  {"source": "varchar(64)", "target": "varchar(128)", "allowed": true},
+  {"source": "varchar(64)", "target": "varchar(32)", "allowed": false},
+  {"source": "varchar(64)", "target": "text", "allowed": true},
+  {"source": "text", "target": "varchar(64)", "allowed": true},
+  {"source": "json", "target": "jsonb", "allowed": true},
+  {"source": "text", "target": "bigint", "allowed": false},
+  {"source": "uuid", "target": "text", "allowed": false},
+  {"source": "timestamptz", "target": "date", "allowed": false},
+  {"source": "bytea", "target": "text", "allowed": false},
+  {"source": "some unknown", "target": "bigint", "allowed": false},
+  {"source": "numeric(12, 4)", "target": "numeric(13, 3)", "allowed": false},
+  {"source": "varchar(9223372036854775808)", "target": "varchar(9223372036854775809)", "allowed": false},
+  {"source": "numeric(4,2)", "target": "numeric(6,bad)", "allowed": false},
+  {"source": "jsonb", "target": "json", "allowed": true}
+]

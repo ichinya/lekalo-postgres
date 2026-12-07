@@ -69,8 +69,8 @@ func handle(operation string, input json.RawMessage) (any, error) {
 			"rules_api":    []string{rulesAPI},
 			"capabilities": []string{"storage.postgres"},
 			"operations": []string{
-				"check", "storage.matrix", "storage.type", "storage.ddl", "storage.table",
-				"storage.join", "storage.default", "storage.sequence", "storage.index-name",
+				"check", "storage.matrix", "storage.type", "storage.assignment-cast", "storage.ddl",
+				"storage.table", "storage.join", "storage.default", "storage.sequence", "storage.index-name",
 			},
 		}, nil
 	case "check":

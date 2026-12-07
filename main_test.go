@@ -2,6 +2,8 @@ package main
 
 import (
 	"bytes"
+	"encoding/json"
+	"os"
 	"strings"
 	"testing"
 )
@@ -49,5 +51,33 @@ func TestServeRefusesSourceChecks(t *testing.T) {
 	}
 	if output.Len() != 0 {
 		t.Fatalf("refused check produced stdout: %s", &output)
+	}
+}
+
+func TestAssignmentCasts(t *testing.T) {
+	data, err := os.ReadFile("test/assignment-casts.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var cases []struct {
+		Source, Target string
+		Allowed        bool
+	}
+	if err := json.Unmarshal(data, &cases); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range cases {
+		input, err := json.Marshal(map[string]string{"from": c.Source, "to": c.Target})
+		if err != nil {
+			t.Fatal(err)
+		}
+		result, refusal := dispatch("storage.assignment-cast", input)
+		if refusal != nil || result != c.Allowed {
+			t.Errorf("%s -> %s: got %v, refusal %v, want %v", c.Source, c.Target, result, refusal, c.Allowed)
+		}
+	}
+	_, failure := dispatch("storage.assignment-cast", json.RawMessage(`{"from":"text"}`))
+	if failure == nil || failure.Detail != "input-invalid" {
+		t.Fatalf("invalid input: %v", failure)
 	}
 }
