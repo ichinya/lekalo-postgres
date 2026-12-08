@@ -1,50 +1,67 @@
-# lekalo-postgres
+# lekalo-sql
 
-PostgreSQL storage provider, independent of application language and of the Lekalo executable. Owns the version matrix (15–18), type policies, deterministic DDL, defaults, sequence/index names and capability answers. It never opens a database connection or executes SQL.
+Offline SQL runtime for Lekalo. The host supplies declared and observed types or a storage projection as JSON. The runtime compares catalog types for PostgreSQL, MySQL, MariaDB and ordinary SQLite tables. PostgreSQL also supports type mapping, version capabilities, migration assignment casts and deterministic DDL for versions 15–18. All operations run on the supplied data without a database connection.
 
-## Go executable
+## Use the runtime
 
-Download a tested binary for Linux x64, Windows x64, or macOS ARM64
-from the Artifacts section of a successful Package CI run. On Linux and
-macOS, make the downloaded file executable with `chmod +x <file>`. CI
-artifacts are available for seven days. [Package CI](https://github.com/ichinya/lekalo-postgres/actions/workflows/ci.yml)
+Declare the SQL service and bind a component to its dialect in `lekalo.yaml`. For an existing TypeScript application in `app/`, for example:
 
-Build from the repository root with Go 1.24 or newer:
+```yaml
+schema: lekalo/runtime-config/v1
+services:
+  sql/main: gh/ichinya/lekalo-sql
+components:
+  app:
+    path: app
+    runtime: gh/ichinya/lekalo-typescript
+    sql:
+      service: sql/main
+      dialect: sqlite
+```
+
+Run `lekalo runtime lock --project .` to resolve the packages. You can pin the SQL package with `gh/ichinya/lekalo-sql#<full-commit-SHA>` or select a checkout with `path:/absolute/path/to/lekalo-sql`. Each component can choose its own dialect while sharing the same service. The Git package starts its checked-in JavaScript entry with Node.js 22 or newer and requires no build.
+
+To use the standalone Go binary, replace the service source in the example with:
+
+```yaml
+services:
+  sql/main:
+    command:
+      - /absolute/path/to/lekalo-sql
+```
+
+Download the tested executable from the **Artifacts** section of Package CI. The matrix builds Linux x64, Windows x64 and macOS ARM64. Artifacts expire after seven days. Install the file as `lekalo-sql` on your `PATH` (use `chmod +x` on Unix), or as `lekalo-sql.exe` on Windows. The executable uses the Go standard library. [Package CI](https://github.com/ichinya/lekalo-sql/actions/workflows/ci.yml)
+
+To build and test locally with Go 1.24 or newer:
 
 ```sh
-CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o ./lekalo-postgres .
+CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o ./lekalo-sql .
 go test ./...
-```
-
-Put the executable on `PATH` as `lekalo-postgres` (or `lekalo-postgres.exe`
-on Windows) to use the default provider selection. You can also select
-an absolute executable path for individual invocations:
-
-```sh
-export LEKALO_STORAGE_PROVIDER='{"command":["/absolute/path/lekalo-postgres"]}'
-```
-
-The executable uses only the Go standard library. Set `GOOS` and `GOARCH`
-with `CGO_ENABLED=0` to build for another platform.
-
-## Git package compatibility
-
-The current Git package manifest points to the checked-in JavaScript
-bundle so pinned packages continue to resolve through Git without a build
-step. Existing `path:` and Git package sources can still be selected
-with `LEKALO_STORAGE_PROVIDER`. The two launchers share the same version
-matrix and runtime protocol.
-
-```sh
 node scripts/build.mjs --check
-LEKALO_POSTGRES_GO_BIN="$PWD/lekalo-postgres" node --test test/provider.test.mjs
+LEKALO_SQL_GO_BIN="$PWD/lekalo-sql" node --test test/*.test.mjs
 ```
 
-Use `node scripts/build.mjs` to rebuild the JavaScript bundle after changes
-to its sources or the shared matrix.
+## Runtime protocol
 
-The host validates its model/projection binding, sends data, confines the process and validates the reply. There is no library linkage to this repository and no embedded SQL fallback. Missing/malformed providers fail closed. The legacy default executable name is `lekalo-postgres`.
+`describe` advertises `sql.dispatch` and lists each supported operation as a capability of the form `sql/v1/<dialect>/<operation>`. Send one request on stdin with the normal `lekalo/runtime/v1` envelope and a SHA-256 request ID. For example, the input to `sql.dispatch` can be:
 
-Operations: `storage.matrix`, `storage.type`, `storage.assignment-cast`, `storage.ddl`, `storage.table`, `storage.join`, `storage.default`, `storage.sequence`, `storage.index-name`. Each result is `{value:...}` or `{error:{kind:"mapping"|"render",detail:...}}`, echoed in the standard response envelope. Types, defaults, indexes and derived tables are JSON data; integer literals cross as decimal strings to preserve i64 precision. `storage.assignment-cast` takes the `from` and `to` PostgreSQL type spellings and returns a boolean indicating whether migration can emit a bare `ALTER COLUMN TYPE`. `describe` advertises the operation set. `check` accepts no contract rules: this storage provider does not claim to analyze application source code.
+```json
+{"dialect":"sqlite","operation":"storage.compare-types","input":{"types":[{"declared":"VARCHAR(80)","observed":"TEXT"},{"declared":"INTEGER","observed":"REAL"}]}}
+```
 
-The legacy host still owns model admission, migration orchestration and drift comparison. Their existing calls now use this provider for the extracted DDL primitives; further removal of PostgreSQL-specific migration/drift policy is tracked separately. Do not interpret this extraction as completion of the entire storage plugin API.
+The echoed envelope has `result: {"value":{"equal":[true,false]}}`. Unsupported dialect/operation combinations return `{"error":{"kind":"mapping","detail":"operation-unsupported"}}`. Results preserve pair order. The request limit is 8 MiB, with up to 131,072 pairs and 256 Unicode scalar values per type spelling.
+
+| Dialect | Operations |
+| --- | --- |
+| `postgres` | `storage.compare-types`, `storage.matrix`, `storage.type`, `storage.assignment-cast`, `storage.ddl`, `storage.table`, `storage.join`, `storage.default`, `storage.sequence`, `storage.index-name` |
+| `mysql`, `mariadb`, `sqlite` | `storage.compare-types` |
+
+- **MySQL and MariaDB** preserve the v0.4.0 catalog policy. Base families must agree. When both sides supply parameters, their positions and unsigned numeric values must agree. An omitted display width or an `unsigned` presentation suffix alone produces agreement.
+- **SQLite** compares type affinity for ordinary table columns. It applies the ordered INTEGER, TEXT, BLOB, REAL and NUMERIC rules. An empty declared type has BLOB affinity, and `FLOATING POINT` has INTEGER affinity. The comparison covers affinity only. STRICT tables and their special `ANY` rules require separate evidence and have no advertised operation here. [SQLite type affinity](https://sqlite.org/datatype3.html#determination_of_column_affinity)
+- **PostgreSQL** compares exact spellings and recognizes known built-in aliases such as `int4`/`integer`, `varchar`/`character varying` and `timestamptz`/`timestamp with time zone`. Explicit type modifiers, time zones and array suffixes participate in the comparison. Qualified, quoted and user-defined names require an exact spelling. The separate `storage.assignment-cast` operation determines whether migration can emit a bare `ALTER COLUMN TYPE`. [PostgreSQL data types](https://www.postgresql.org/docs/18/datatype.html)
+
+## Existing installations
+
+A previously locked `lekalo-postgres` Git package keeps its original source commit and descriptor. To migrate the lock, select the new package source and run `lekalo runtime lock`. An installed executable may also be copied or linked under the old `lekalo-postgres` or `lekalo-mysql` name. The package keeps the standalone script paths `bin/lekalo-postgres.mjs` and `bin/lekalo-mysql.cjs`. Set `LEKALO_STORAGE_PROVIDER='{"command":["/absolute/path/to/lekalo-sql"]}'` for older PostgreSQL hosts.
+
+Direct PostgreSQL operations retain their existing `{value:...}` or `{error:{kind,detail}}` envelopes. The legacy MySQL/MariaDB `storage.compare-types` operation takes `{engine,types}`, returns `{equal:[...]}`, and retains its 64-byte type limit. `check` accepts an empty rule set. To regenerate the checked-in standalone entries, run `node scripts/build.mjs`.

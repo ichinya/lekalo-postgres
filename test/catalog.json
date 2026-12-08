@@ -1,0 +1,50 @@
+{
+  "mysql": [
+    ["varchar(64)", "varchar(064)", true],
+    ["varchar(200)", "varchar(64)", false],
+    ["datetime(6)", "datetime", true],
+    ["decimal(10,4)", "decimal(010,04)", true],
+    ["decimal(10,4)", "decimal(10,2)", false],
+    ["decimal(10,4)", "decimal(10)", false],
+    ["bigint", "bigint(20) unsigned", true],
+    ["binary(16)", "binary unsigned", true],
+    ["varchar(64)", "char(64)", false],
+    ["unknown_a", "unknown_b", false],
+    ["varchar(18446744073709551616)", "varchar(018446744073709551616)", false]
+  ],
+  "postgres": [
+    ["int4", "integer", true],
+    ["SMALLINT", "int2", true],
+    ["int", "bigint", false],
+    ["BOOL", "boolean", true],
+    ["JSON", "jsonb", false],
+    ["varchar(064)", "character varying(64)", true],
+    ["varchar", "character varying(64)", false],
+    ["decimal(10, 2)", "numeric(10,2)", true],
+    ["numeric(10,2)", "numeric(10,3)", false],
+    ["timestamp(3) with time zone", "timestamptz(3)", true],
+    ["timestamp", "timestamp without time zone", true],
+    ["time with time zone", "time without time zone", false],
+    ["integer[]", "int4[]", true],
+    ["integer[]", "integer", false],
+    ["public.MyType", "public.mytype", false],
+    ["market.rate", "market.rate", true],
+    ["\"int4\"", "integer", false],
+    ["smallserial", "smallint", false],
+    ["num", "numeric", false]
+  ],
+  "sqlite": [
+    ["", "BLOB", true],
+    ["", "TEXT", false],
+    ["FLOATING POINT", "INTEGER", true],
+    ["CHARINT", "text", false],
+    ["varchar(256)", "CLOB", true],
+    ["BLOBTEXT", "text", true],
+    ["REALBLOB", "BLOB", true],
+    ["double precision", "REAL", true],
+    ["DATE", "DECIMAL(9,2)", true],
+    ["STRING", "TEXT", false],
+    ["ANY", "NUMERIC", true],
+    ["TıNT", "NUMERIC", true]
+  ]
+}

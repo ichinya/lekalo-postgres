@@ -1,2 +1,4 @@
 *.mjs text eol=lf
 /src/matrix.json text eol=lf
+/src/dialects.json text eol=lf
+*.cjs text eol=lf

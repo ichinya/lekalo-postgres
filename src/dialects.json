@@ -1,0 +1,32 @@
+{
+  "operations": {
+    "postgres": ["storage.matrix", "storage.type", "storage.assignment-cast", "storage.ddl", "storage.table", "storage.join", "storage.default", "storage.sequence", "storage.index-name", "storage.compare-types"],
+    "mysql": ["storage.compare-types"],
+    "mariadb": ["storage.compare-types"],
+    "sqlite": ["storage.compare-types"]
+  },
+  "postgresTypes": {
+    "bigint": ["int8"],
+    "bit": [],
+    "bit varying": ["varbit"],
+    "boolean": ["bool"],
+    "bytea": [],
+    "character": ["char"],
+    "character varying": ["varchar"],
+    "date": [],
+    "double precision": ["float8"],
+    "integer": ["int", "int4"],
+    "interval": [],
+    "json": [],
+    "jsonb": [],
+    "numeric": ["decimal"],
+    "real": ["float4"],
+    "smallint": ["int2"],
+    "text": [],
+    "time with time zone": ["timetz"],
+    "time without time zone": ["time"],
+    "timestamp with time zone": ["timestamptz"],
+    "timestamp without time zone": ["timestamp"],
+    "uuid": []
+  }
+}
