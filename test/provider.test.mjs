@@ -3,6 +3,7 @@ import {test} from 'node:test';
 import {readFileSync} from 'node:fs';
 import {spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
+import {basename} from 'node:path';
 import {dispatch,renderDdl,mapType,renderDefault,sequenceDefault,indexName,matrix} from '../src/provider.mjs';
 const read = name => JSON.parse(readFileSync(new URL(name,import.meta.url)));
 // This fixture is the external provider DTO, assembled from the existing host
@@ -69,10 +70,11 @@ test('single-file binary echoes envelope and handles an external DTO',()=>{
   assert.deepEqual(reply.result.value.statements,read('ddl.golden.json').statements);
 });
 
-const goProvider = process.env.LEKALO_POSTGRES_GO_BIN;
+const goProvider = process.env.LEKALO_SQL_GO_BIN ?? process.env.LEKALO_POSTGRES_GO_BIN;
 test('Go executable matches the packaged provider over the runtime protocol', {skip: !goProvider}, () => {
   const {profile, projection} = fixture();
-  const executable = fileURLToPath(new URL('../bin/lekalo-postgres.mjs', import.meta.url));
+  const name = basename(goProvider).startsWith('lekalo-postgres') ? 'lekalo-postgres' : 'lekalo-sql';
+  const executable = fileURLToPath(new URL('../bin/' + name + '.mjs', import.meta.url));
   const typePolicies = {json: 'jsonb', enum: 'check', array: 'native'};
   const cases = [
     ['describe', {}],
@@ -113,6 +115,11 @@ test('Go executable matches the packaged provider over the runtime protocol', {s
   }]);
 
   const requestID = 'sha256:' + 'a'.repeat(64);
+  for (const [operation,input] of [...cases]) {
+    if (operation.startsWith('storage.') && operation !== 'storage.execute') {
+      cases.push(['sql.dispatch',{dialect:'postgres',operation,input}]);
+    }
+  }
   for (const [operation, input] of cases) {
     const request = JSON.stringify({protocol: 'lekalo/runtime/v1', request_id: requestID, operation, input});
     const options = {input: request, encoding: 'utf8', timeout: 5000};

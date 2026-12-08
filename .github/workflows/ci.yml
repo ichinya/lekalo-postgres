@@ -31,7 +31,7 @@ jobs:
         shell: bash
     env:
       CGO_ENABLED: '0'
-      BINARY: lekalo-postgres-${{ matrix.platform }}-${{ github.run_attempt }}${{ matrix.suffix }}
+      BINARY: lekalo-sql-${{ matrix.platform }}-${{ github.run_attempt }}${{ matrix.suffix }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -48,9 +48,9 @@ jobs:
           test "$(go env GOOS)-$(go env GOARCH)" = '${{ matrix.platform }}'
           go build -trimpath -ldflags="-s -w" -o "$BINARY" .
       - run: node scripts/build.mjs --check
-      - run: node --test test/provider.test.mjs
+      - run: node --test test/*.test.mjs
         env:
-          LEKALO_POSTGRES_GO_BIN: ${{ github.workspace }}/${{ env.BINARY }}
+          LEKALO_SQL_GO_BIN: ${{ github.workspace }}/${{ env.BINARY }}
       - uses: actions/upload-artifact@v7
         with:
           path: ${{ env.BINARY }}

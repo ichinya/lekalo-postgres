@@ -1,4 +1,4 @@
-// lekalo-postgres exchanges one request and one response over stdin/stdout.
+// lekalo-sql exchanges one request and one response over stdin/stdout.
 package main
 
 import (
@@ -7,7 +7,10 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"regexp"
+	"slices"
+	"strings"
 	"unicode/utf8"
 )
 
@@ -33,6 +36,20 @@ func main() {
 }
 
 func serve(input io.Reader, output io.Writer) error {
+	return serveAs(input, output, executableID(os.Args[0]))
+}
+
+func executableID(exe string) string {
+	name := strings.TrimSuffix(filepath.Base(exe), ".exe")
+	for _, legacy := range []string{"lekalo-postgres", "lekalo-mysql"} {
+		if name == legacy || strings.HasPrefix(name, legacy+"-") {
+			return legacy
+		}
+	}
+	return "lekalo-sql"
+}
+
+func serveAs(input io.Reader, output io.Writer, idName string) error {
 	raw, err := io.ReadAll(io.LimitReader(input, maxRequestSize+1))
 	if err != nil {
 		return errors.New("request-read")
@@ -51,7 +68,7 @@ func serve(input io.Reader, output io.Writer) error {
 		return errors.New("request-envelope")
 	}
 
-	result, err := handle(*operation, fields["input"])
+	result, err := handle(idName, *operation, fields["input"])
 	if err != nil {
 		return err
 	}
@@ -60,19 +77,15 @@ func serve(input io.Reader, output io.Writer) error {
 	return encoder.Encode(response{Protocol: wire, RequestID: id, Result: result})
 }
 
-func handle(operation string, input json.RawMessage) (any, error) {
+func handle(id, operation string, input json.RawMessage) (any, error) {
 	switch operation {
 	case "describe":
-		return map[string]any{
-			"id":           "lekalo-postgres",
-			"version":      "0.1.0",
-			"rules_api":    []string{rulesAPI},
-			"capabilities": []string{"storage.postgres"},
-			"operations": []string{
-				"check", "storage.matrix", "storage.type", "storage.assignment-cast", "storage.ddl",
-				"storage.table", "storage.join", "storage.default", "storage.sequence", "storage.index-name",
-			},
-		}, nil
+		return describe(id), nil
+	case "sql.dispatch":
+		value, refused := sqlDispatch(input)
+		return sqlResult(value, refused), nil
+	case "storage.compare-types":
+		return legacyCompare(input)
 	case "check":
 		var check struct {
 			Rules []json.RawMessage `json:"rules"`
@@ -82,10 +95,17 @@ func handle(operation string, input json.RawMessage) (any, error) {
 		}
 		return map[string]any{"state": "complete", "facts": map[string]any{}}, nil
 	default:
-		value, refusal := dispatch(operation, input)
-		if refusal != nil {
-			return map[string]any{"error": refusal}, nil
+		if id == "lekalo-mysql" && !slices.Contains(dialects.Operations["postgres"], operation) {
+			return nil, errors.New("operation-unsupported")
 		}
-		return map[string]any{"value": value}, nil
+		value, refusal := dispatch(operation, input)
+		return sqlResult(value, refusal), nil
 	}
+}
+
+func sqlResult(value any, refused *refusal) map[string]any {
+	if refused != nil {
+		return map[string]any{"error": refused}
+	}
+	return map[string]any{"value": value}
 }

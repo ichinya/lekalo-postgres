@@ -1,24 +1,74 @@
 #!/usr/bin/env node
 import {dispatch, Refusal} from './provider.mjs';
-const chunks = []; let size = 0;
-for await (const chunk of process.stdin) {
-  size += chunk.length;
-  if (size > 8 * 1024 * 1024) throw new Error('request-size');
-  chunks.push(chunk);
+import {compareCatalog} from './catalog.mjs';
+import dialects from './dialects.json' with {type:'json'};
+
+function describe(id) {
+  const capabilities = ['storage.postgres','storage.mysql','storage.mariadb','storage.sqlite'];
+  for (const [dialect, operations] of Object.entries(dialects.operations)) {
+    for (const op of operations) capabilities.push('sql/v1/' + dialect + '/' + op);
+  }
+  return {id, version:'0.2.0', rules_api:['lekalo/contract-rules/v1'],
+    capabilities:capabilities.sort(), operations:['check','describe','sql.dispatch', ...dialects.operations.postgres]};
 }
-const request = JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(Buffer.concat(chunks)));
-if (request.protocol !== 'lekalo/runtime/v1' || !/^sha256:[a-f0-9]{64}$/.test(request.request_id ?? '') || typeof request.operation !== 'string') throw new Error('request-envelope');
-let result;
-if (request.operation === 'describe') result = {id:'lekalo-postgres',version:'0.1.0',rules_api:['lekalo/contract-rules/v1'],capabilities:['storage.postgres'],operations:['check','storage.matrix','storage.type','storage.assignment-cast','storage.ddl','storage.table','storage.join','storage.default','storage.sequence','storage.index-name']};
-else if (request.operation === 'check') {
-  // SQL generation is explicit. This provider never claims source-code checks.
-  if (request.input?.rules?.length) throw new Error('contract-checks-unsupported');
-  result = {state:'complete',facts:{}};
-} else {
-  try { result = {value:dispatch(request.operation,request.input)}; }
-  catch (error) {
-    if (!(error instanceof Refusal)) throw error;
-    result = {error:{kind:error.kind,detail:error.message}};
+
+function sqlDispatch(request) {
+  const {dialect, operation, input} = request ?? {};
+  if (!request || Object.keys(request).length !== 3 || typeof dialect !== 'string' || !dialect || typeof operation !== 'string' || !operation ||
+      !input || typeof input !== 'object' || Array.isArray(input)) throw new Refusal('input-invalid');
+  if (!Object.hasOwn(dialects.operations, dialect) || !dialects.operations[dialect].includes(operation)) {
+    throw new Refusal('operation-unsupported');
+  }
+  if (operation === 'storage.compare-types') {
+    if (Object.keys(input).length !== 1) throw new Refusal('input-invalid');
+    return compareCatalog(dialect,input.types);
+  }
+  try {
+    return dispatch(operation,input);
+  } catch (error) {
+    if (error instanceof TypeError) throw new Refusal('input-invalid');
+    throw error;
   }
 }
-process.stdout.write(JSON.stringify({protocol:request.protocol,request_id:request.request_id,result}));
+
+function handle(id, operation, input) {
+  if (operation === 'describe') return describe(id);
+  if (operation === 'check') {
+    if (input?.rules?.length) throw Error('contract-checks-unsupported');
+    return {state:'complete',facts:{}};
+  }
+  if (operation === 'storage.compare-types') {
+    if (!['mysql','mariadb'].includes(input?.engine)) throw Error('input-invalid');
+    return compareCatalog(input.engine, input.types, true);
+  }
+  if (id === 'lekalo-mysql' && operation !== 'sql.dispatch' && !dialects.operations.postgres.includes(operation)) {
+    throw Error('operation-unsupported');
+  }
+  try {
+    return {value:operation === 'sql.dispatch' ? sqlDispatch(input) : dispatch(operation,input)};
+  } catch (error) {
+    if (!(error instanceof Refusal)) throw error;
+    return {error:{kind:error.kind, detail:error.message}};
+  }
+}
+
+async function serve(id) {
+  const chunks = [];
+  let size = 0;
+  for await (const chunk of process.stdin) {
+    size += chunk.length;
+    if (size > 8 * 1024 * 1024) throw Error('request-size');
+    chunks.push(chunk);
+  }
+  const req = JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(Buffer.concat(chunks)));
+  if (req?.protocol !== 'lekalo/runtime/v1' || typeof req.request_id !== 'string' ||
+      !/^sha256:[a-f0-9]{64}$/.test(req.request_id) || typeof req.operation !== 'string') {
+    throw Error('request-envelope');
+  }
+  const result = handle(id, req.operation, req.input);
+  process.stdout.write(JSON.stringify({protocol:req.protocol, request_id:req.request_id, result}));
+}
+function run(id) {
+  serve(id).catch(error => { process.stderr.write(error.message + '\n'); process.exitCode = 1; });
+}
+run('lekalo-sql');
